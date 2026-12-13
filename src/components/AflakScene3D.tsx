@@ -644,7 +644,8 @@ export default function AflakScene3D({
     resizeObserver.observe(container);
 
     // Animation loop with software WebGL afterDraw pacing
-    const clock = new THREE.Clock();
+    const timer = new THREE.Timer();
+    timer.connect(document);
     let frameId = 0;
     let disposed = false;
     let currentExplode = 0;
@@ -675,10 +676,11 @@ export default function AflakScene3D({
       frameId = window.setTimeout(poll, 5);
     }
 
-    function tick() {
+    function tick(timestamp?: number) {
       if (disposed) return;
-      const delta = Math.min(clock.getDelta(), 0.1);
-      const elapsed = clock.getElapsedTime();
+      timer.update(timestamp);
+      const delta = Math.min(timer.getDelta(), 0.1);
+      const elapsed = timer.getElapsed();
 
       if (!isPausedRef.current) {
         orbitSpin += delta * 0.22;
@@ -760,6 +762,7 @@ export default function AflakScene3D({
       cancelAnimationFrame(resizeRafId);
       clearTimeout(frameId);
       resizeObserver.disconnect();
+      timer.dispose();
       controls.removeEventListener('start', cancelPresetOnUserInput);
       controls.dispose();
       canvas.removeEventListener('pointerdown', onPointerDown);
