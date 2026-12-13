@@ -141,26 +141,10 @@ export default function AflakScene3D({
       setIsPaused(true);
     }
 
-    // Software WebGL probe
-    const isSoftwareGl = (() => {
-      try {
-        const probeCanvas = document.createElement('canvas');
-        const gl = probeCanvas.getContext('webgl2') || probeCanvas.getContext('webgl');
-        if (!gl) return true;
-        const ext = gl.getExtension('WEBGL_debug_renderer_info');
-        const param = ext ? ext.UNMASKED_RENDERER_WEBGL : gl.RENDERER;
-        const gpu = String(gl.getParameter(param));
-        gl.getExtension('WEBGL_lose_context')?.loseContext();
-        return /SwiftShader|llvmpipe|softpipe|Software|Basic Render/i.test(gpu);
-      } catch {
-        return true;
-      }
-    })();
-
     let renderer: THREE.WebGLRenderer;
     try {
       renderer = new THREE.WebGLRenderer({
-        antialias: !isSoftwareGl,
+        antialias: true,
         powerPreference: 'high-performance',
         alpha: false,
       });
@@ -169,13 +153,27 @@ export default function AflakScene3D({
       return;
     }
 
+    // Probe software WebGL on the single active context (avoids creating/destroying a second context)
+    const isSoftwareGl = (() => {
+      try {
+        const gl = renderer.getContext();
+        if (!gl) return true;
+        const ext = gl.getExtension('WEBGL_debug_renderer_info');
+        const param = ext ? ext.UNMASKED_RENDERER_WEBGL : gl.RENDERER;
+        const gpu = String(gl.getParameter(param));
+        return /SwiftShader|llvmpipe|softpipe|Software|Basic Render/i.test(gpu);
+      } catch {
+        return true;
+      }
+    })();
+
     const width = container.clientWidth || 800;
     const height = container.clientHeight || 540;
 
     renderer.outputColorSpace = THREE.SRGBColorSpace;
     renderer.toneMapping = THREE.ACESFilmicToneMapping;
     renderer.toneMappingExposure = 1.08;
-    renderer.setPixelRatio(isSoftwareGl ? 1 : Math.min(window.devicePixelRatio, 2));
+    renderer.setPixelRatio(isSoftwareGl ? 1 : Math.min(window.devicePixelRatio, 1.5));
     renderer.setSize(width, height, false);
     renderer.shadowMap.enabled = !isSoftwareGl;
     renderer.shadowMap.type = THREE.PCFSoftShadowMap;
@@ -233,10 +231,10 @@ export default function AflakScene3D({
     const keyLight = new THREE.DirectionalLight(0xfff4de, 2.2);
     keyLight.position.set(6, 11, 7);
     keyLight.castShadow = !isSoftwareGl;
-    keyLight.shadow.mapSize.set(1024, 1024);
+    keyLight.shadow.mapSize.set(512, 512);
     keyLight.shadow.camera.near = 1;
-    keyLight.shadow.camera.far = 28;
-    const d = 6;
+    keyLight.shadow.camera.far = 26;
+    const d = 4.8;
     keyLight.shadow.camera.left = -d;
     keyLight.shadow.camera.right = d;
     keyLight.shadow.camera.top = d;
@@ -320,14 +318,15 @@ export default function AflakScene3D({
     });
     const glassTowerMat = new THREE.MeshPhysicalMaterial({
       color: 0xdbeafe,
-      metalness: 0.05,
-      roughness: 0.08,
-      transmission: isSoftwareGl ? 0 : 0.78,
+      metalness: 0.08,
+      roughness: 0.06,
       transparent: true,
-      opacity: isSoftwareGl ? 0.48 : 0.95,
+      opacity: 0.42,
       ior: 1.52,
-      thickness: 0.8,
+      reflectivity: 0.9,
+      envMapIntensity: 1.45,
       clearcoat: 1.0,
+      clearcoatRoughness: 0.08,
       depthWrite: false,
     });
     const tealAccentMat = new THREE.MeshStandardMaterial({
@@ -568,11 +567,6 @@ export default function AflakScene3D({
     scene.add(starsInstanced);
     disposables.push(starGeo, starMat);
 
-    // Pre-compile shaders on real GPU
-    if (!isSoftwareGl) {
-      renderer.compile(scene, camera);
-    }
-
     // Raycasting (Layer 1 only, throttled pointermove)
     const raycaster = new THREE.Raycaster();
     raycaster.layers.set(1);
@@ -643,11 +637,12 @@ export default function AflakScene3D({
     const resizeObserver = new ResizeObserver(handleResize);
     resizeObserver.observe(container);
 
-    // Animation loop with software WebGL afterDraw pacing
+    // Animation loop with software WebGL afterDraw pacing and viewport visibility gating
     const timer = new THREE.Timer();
     timer.connect(document);
     let frameId = 0;
     let disposed = false;
+    let inViewport = true;
     let currentExplode = 0;
     let orbitSpin = 0;
 
@@ -676,8 +671,17 @@ export default function AflakScene3D({
       frameId = window.setTimeout(poll, 5);
     }
 
+    function scheduleNext() {
+      if (disposed || !inViewport) return;
+      if (isSoftwareGl) {
+        afterDraw(tick);
+      } else {
+        frameId = requestAnimationFrame(tick);
+      }
+    }
+
     function tick(timestamp?: number) {
-      if (disposed) return;
+      if (disposed || !inViewport) return;
       timer.update(timestamp);
       const delta = Math.min(timer.getDelta(), 0.1);
       const elapsed = timer.getElapsed();
@@ -741,13 +745,27 @@ export default function AflakScene3D({
 
       controls.update();
       renderer.render(scene, camera);
-
-      if (isSoftwareGl) {
-        afterDraw(tick);
-      } else {
-        frameId = requestAnimationFrame(tick);
-      }
+      scheduleNext();
     }
+
+    const intersectionObserver = new IntersectionObserver(
+      (entries) => {
+        const visible = entries.some((entry) => entry.isIntersecting);
+        if (visible === inViewport) return;
+        inViewport = visible;
+        if (inViewport && !disposed) {
+          timer.reset();
+          cancelAnimationFrame(frameId);
+          clearTimeout(frameId);
+          frameId = requestAnimationFrame(tick);
+        } else {
+          cancelAnimationFrame(frameId);
+          clearTimeout(frameId);
+        }
+      },
+      { threshold: 0.05 },
+    );
+    intersectionObserver.observe(container);
 
     if (isSoftwareGl) {
       renderer.render(scene, camera);
@@ -761,6 +779,7 @@ export default function AflakScene3D({
       cancelAnimationFrame(frameId);
       cancelAnimationFrame(resizeRafId);
       clearTimeout(frameId);
+      intersectionObserver.disconnect();
       resizeObserver.disconnect();
       timer.dispose();
       controls.removeEventListener('start', cancelPresetOnUserInput);
