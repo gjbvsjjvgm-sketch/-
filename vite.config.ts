@@ -25,9 +25,29 @@ export default defineConfig(() => {
           if (fs.existsSync(distDir) && fs.existsSync(srcAssets)) {
             fs.cpSync(srcAssets, distAssets, {recursive: true, force: true});
           }
+          // Prune unused raw HEIC attachments from dist/ so Cloudflare Pages stays fast and lean
+          const unusedHeicDir = path.resolve(distDir, 'assets/aistudio');
+          if (fs.existsSync(unusedHeicDir)) {
+            fs.rmSync(unusedHeicDir, {recursive: true, force: true});
+          }
         },
       },
     ],
+    build: {
+      outDir: 'dist',
+      rollupOptions: {
+        output: {
+          manualChunks(id: string) {
+            if (id.includes('node_modules/three')) {
+              return 'three';
+            }
+            if (id.includes('node_modules/react') || id.includes('node_modules/react-dom')) {
+              return 'react-vendor';
+            }
+          },
+        },
+      },
+    },
     resolve: {
       alias: {
         '@': path.resolve(__dirname, '.'),
