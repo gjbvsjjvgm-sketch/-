@@ -1,0 +1,6 @@
+{
+  "name": "شركة أفلاك للاستقدام — الرياض",
+  "description": "شركة أفلاك للاستقدام في الرياض حي قرطبة، مرخصة من وزارة الموارد البشرية برقم 3801238 ومنصة مساند لاستقدام العمالة المنزلية والسائقين بضمان 90 يوماً.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
