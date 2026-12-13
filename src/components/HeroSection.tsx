@@ -1,6 +1,8 @@
+import { Component, ErrorInfo, lazy, ReactNode, Suspense } from 'react';
 import { ArrowUpLeft, MapPin } from 'lucide-react';
 import { BUSINESS_INFO } from '../data/aflakData';
-import AflakScene3D from './AflakScene3D';
+
+const AflakScene3D = lazy(() => import('./AflakScene3D'));
 
 interface HeroSectionProps {
   selectedCountryId: string | null;
@@ -8,11 +10,52 @@ interface HeroSectionProps {
   onRequestClick: () => void;
 }
 
+class SceneErrorBoundary extends Component<
+  { children: ReactNode; fallback: ReactNode },
+  { hasError: boolean }
+> {
+  constructor(props: { children: ReactNode; fallback: ReactNode }) {
+    super(props);
+    this.state = { hasError: false };
+  }
+
+  static getDerivedStateFromError(): { hasError: boolean } {
+    return { hasError: true };
+  }
+
+  componentDidCatch(_error: Error, _info: ErrorInfo): void {
+    // Fallback renders automatically when 3D bundle fails to load
+  }
+
+  render() {
+    if (this.state.hasError) {
+      return this.props.fallback;
+    }
+    return this.props.children;
+  }
+}
+
+function SceneStagePlaceholder() {
+  return (
+    <div className="relative w-full h-full min-h-[500px] lg:min-h-[620px] rounded-2xl overflow-hidden bg-[#09101D] border border-white/10 flex flex-col items-center justify-center p-8 text-center text-slate-200">
+      <div className="w-24 h-24 rounded-full border border-[#C59B43]/50 flex items-center justify-center mb-4">
+        <span className="font-display text-2xl font-bold text-[#E2C785]">أفلاك</span>
+      </div>
+      <p className="text-base font-semibold text-white">مجسم شركة أفلاك للاستقدام ثلاثي الأبعاد</p>
+      <p className="text-sm text-slate-400 mt-1 max-w-sm">
+        الرياض · حي قرطبة · شارع خالد بن الوليد · ترخيص مساند {BUSINESS_INFO.licenseNumber}
+      </p>
+    </div>
+  );
+}
+
 export default function HeroSection({
   selectedCountryId,
   onSelectCountry,
   onRequestClick,
 }: HeroSectionProps) {
+  const fallbackStage = <SceneStagePlaceholder />;
+
   return (
     <section id="top" className="pt-8 pb-12 sm:pt-12 sm:pb-16 border-b border-slate-200/80">
       <div className="max-w-[1200px] mx-auto px-4 sm:px-6">
@@ -70,12 +113,16 @@ export default function HeroSection({
             </div>
           </div>
 
-          {/* Interactive 3D Architectural Stage */}
+          {/* Interactive 3D Architectural Stage (Async Lazy Loaded) */}
           <div className="lg:col-span-7 flex">
-            <AflakScene3D
-              selectedCountryId={selectedCountryId}
-              onSelectCountry={onSelectCountry}
-            />
+            <SceneErrorBoundary fallback={fallbackStage}>
+              <Suspense fallback={fallbackStage}>
+                <AflakScene3D
+                  selectedCountryId={selectedCountryId}
+                  onSelectCountry={onSelectCountry}
+                />
+              </Suspense>
+            </SceneErrorBoundary>
           </div>
         </div>
 

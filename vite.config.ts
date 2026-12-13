@@ -35,14 +35,17 @@ export default defineConfig(() => {
     ],
     build: {
       outDir: 'dist',
+      modulePreload: {
+        resolveDependencies(_filename: string, deps: string[]) {
+          // Do not preload heavy async Three.js chunks on initial HTML paint
+          return deps.filter((dep) => !dep.includes('three') && !dep.includes('AflakScene3D'));
+        },
+      },
       rollupOptions: {
         output: {
           manualChunks(id: string) {
             if (id.includes('node_modules/three')) {
               return 'three';
-            }
-            if (id.includes('node_modules/react') || id.includes('node_modules/react-dom')) {
-              return 'react-vendor';
             }
           },
         },
